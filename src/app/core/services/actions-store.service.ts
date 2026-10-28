@@ -13,6 +13,7 @@ import { SettingsStoreService } from './settings-store.service';
 import { ActionFilter } from '../models/filter.model';
 import { containsSearchWords, normalize } from '../utils/string.utils';
 import { SelectedActionContext } from '../models/selected-action-context.model';
+import { AiExportSnapshot } from '../models/ai-context-export.model';
 
 /**
  * Store service for managing NgRx action history.
@@ -45,6 +46,12 @@ export class ActionsStore implements OnDestroy {
   private readonly _captureStarts = new WeakSet<NgrxActionRecord>();
 
   private _captureInterrupted = false;
+
+  /** Number of real events evicted since the last clear. */
+  private _evictedActionCount = 0;
+
+  /** Generation of the current manually bounded history. */
+  private readonly _historyEpoch = signal(0);
 
   /**
    * Path to the pinned node in the state.
@@ -93,6 +100,9 @@ export class ActionsStore implements OnDestroy {
    * Readonly signal containing all NgRx actions.
    */
   readonly actions: Signal<NgrxActionRecord[]> = this._actionsSig.asReadonly();
+
+  /** Changes on clear or page navigation, without changing for new events. */
+  readonly historyEpoch = this._historyEpoch.asReadonly();
 
   /**
    * Path of the pinned node (for UI).
@@ -197,6 +207,7 @@ export class ActionsStore implements OnDestroy {
     }
     const list = this._actionsSig();
     const evicted = list.length >= this.MAX_ACTIONS ? list[0] : undefined;
+    if (evicted && !evicted.isMeta) this._evictedActionCount++;
     const next = evicted ? list.slice(1) : list.slice();
     next.push(action);
     this._actionsSig.set(next);
@@ -207,6 +218,30 @@ export class ActionsStore implements OnDestroy {
     this._highlightExpiries.set(action.id, Date.now() + this.NEW_DURATION);
     this._newIdsSig.set(new Set(this._highlightExpiries.keys()));
     this._scheduleHighlightExpiry();
+  }
+
+  /** Captures raw events and valid predecessors without preparing their values. */
+  captureExportSnapshot(): AiExportSnapshot {
+    const records = this._actionsSig();
+    return {
+      entries: records.flatMap((record, index) => {
+        if (record.isMeta) return [];
+        const hasGapBefore = this._captureStarts.has(record);
+        return [
+          {
+            record,
+            previousRecord:
+              index > 0 && !hasGapBefore ? records[index - 1] : undefined,
+            hasGapBefore,
+          },
+        ];
+      }),
+      retentionLimit: this.MAX_ACTIONS,
+      evictedActionCount: this._evictedActionCount,
+      isStartTruncated: this._evictedActionCount > 0,
+      hasTrailingGap: this._captureInterrupted,
+      historyEpoch: this._historyEpoch(),
+    };
   }
 
   /**
@@ -240,6 +275,8 @@ export class ActionsStore implements OnDestroy {
    * Also clears selection, search, pins and highlight timers.
    */
   clear(): void {
+    this._evictedActionCount = 0;
+    this._historyEpoch.update((epoch) => epoch + 1);
     if (this._actionsSig().length > 0) {
       this._clearAllExceptLastAction();
     } else {
@@ -255,6 +292,7 @@ export class ActionsStore implements OnDestroy {
 
   /** Starts a new page session without retaining a previous state snapshot. */
   reset(): void {
+    this._captureInterrupted = false;
     this._actionsSig.set([]);
     this.clear();
   }

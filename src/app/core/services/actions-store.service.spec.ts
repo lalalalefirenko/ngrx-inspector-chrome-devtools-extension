@@ -239,4 +239,71 @@ describe('ActionsStore', () => {
     store.select(2);
     expect(store.selectedPreviousAction()).toBeUndefined();
   });
+
+  it('exports all retained events independently of filters and duplicate IDs', () => {
+    for (let index = 0; index < 150; index++) store.add(record(index % 2));
+    store.searchValue.set('Unrelated');
+    filters.set([{ id: 'all', pattern: 'Increment', enabled: true }]);
+    const snapshot = store.captureExportSnapshot();
+    expect(snapshot.entries).toHaveLength(150);
+    expect(snapshot.entries[1].previousRecord).toBe(snapshot.entries[0].record);
+    expect(snapshot.retentionLimit).toBe(200);
+    store.add(record(200));
+    expect(snapshot.entries).toHaveLength(150);
+  });
+
+  it('counts evictions and resets capture metadata on Clear', () => {
+    for (let id = 1; id <= 250; id++) store.add(record(id));
+    expect(store.captureExportSnapshot()).toMatchObject({
+      evictedActionCount: 50,
+      isStartTruncated: true,
+    });
+    expect(
+      store.captureExportSnapshot().entries[0].previousRecord,
+    ).toBeUndefined();
+    const epoch = store.historyEpoch();
+    store.clear();
+    expect(store.historyEpoch()).toBe(epoch + 1);
+    expect(store.captureExportSnapshot()).toMatchObject({
+      entries: [],
+      evictedActionCount: 0,
+      isStartTruncated: false,
+    });
+    for (let id = 251; id <= 450; id++) store.add(record(id));
+    expect(store.captureExportSnapshot().evictedActionCount).toBe(0);
+  });
+
+  it('uses the Clear baseline without exporting it', () => {
+    const baseline = record(1);
+    store.add(baseline);
+    store.clear();
+    store.add(record(2));
+    const snapshot = store.captureExportSnapshot();
+    expect(snapshot.entries).toHaveLength(1);
+    expect(snapshot.entries[0].record.id).toBe(2);
+    expect(snapshot.entries[0].previousRecord?.state).toEqual(baseline.state);
+  });
+
+  it('exports internal and trailing gaps without comparisons across them', () => {
+    store.add(record(1));
+    store.markCaptureGap();
+    expect(store.captureExportSnapshot().hasTrailingGap).toBe(true);
+    store.clear();
+    store.add(record(2));
+    const entry = store.captureExportSnapshot().entries[0];
+    expect(entry.hasGapBefore).toBe(true);
+    expect(entry.previousRecord).toBeUndefined();
+    expect(store.captureExportSnapshot().hasTrailingGap).toBe(false);
+  });
+
+  it('starts one new epoch on navigation and clears the previous session gap', () => {
+    store.add(record(1));
+    store.markCaptureGap();
+    const epoch = store.historyEpoch();
+    store.reset();
+    expect(store.historyEpoch()).toBe(epoch + 1);
+    expect(store.captureExportSnapshot().hasTrailingGap).toBe(false);
+    store.add(record(2));
+    expect(store.captureExportSnapshot().entries[0].hasGapBefore).toBe(false);
+  });
 });

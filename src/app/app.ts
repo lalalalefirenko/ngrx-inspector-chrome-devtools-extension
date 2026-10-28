@@ -12,6 +12,7 @@ import {
 import { ActionDetailsComponent } from './layout/components/action-details/action-details.component';
 import { ActionsListComponent } from './layout/components/actions-list/actions-list.component';
 import { SettingsComponent } from './layout/components/settings/settings.component';
+import { AiContextExportComponent } from './layout/components/ai-context-export/ai-context-export.component';
 import { ActionsStore } from './core/services/actions-store.service';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -58,6 +59,7 @@ const CONNECTION_STATES: Record<
     ActionsListComponent,
     ActionDetailsComponent,
     SettingsComponent,
+    AiContextExportComponent,
     ReactiveFormsModule,
     ClearAllSvgComponent,
     SettingsSvgComponent,

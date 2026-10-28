@@ -1,0 +1,119 @@
+<button
+  #exportTrigger
+  type="button"
+  class="tool-button tool-button--accent ai-export-trigger"
+  data-qa="ai-export-open-button"
+  [disabled]="!hasActions()"
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="isOpen()"
+  (click)="open()"
+>
+  Copy for AI
+</button>
+
+<dialog
+  #exportDialog
+  class="ai-export"
+  aria-labelledby="ai-export-title"
+  (cancel)="cancel($event)"
+  (close)="dialogClosed()"
+>
+  <h2 id="ai-export-title">Copy for AI · V1</h2>
+  @if (capture(); as current) {
+    <p class="ai-export__summary" data-qa="ai-export-summary">
+      {{ current.actionCount }} retained · limit {{ current.retentionLimit }} ·
+      {{ current.evictedActionCount }} earlier captured actions evicted.
+    </p>
+    <p class="ai-export__hint">
+      All retained actions; search and prefix filters do not limit this export.
+    </p>
+    @if (current.isStartTruncated) {
+      <p class="ai-export__notice">
+        Earlier actions were evicted. Clear history and repeat a shorter
+        scenario for a complete capture.
+      </p>
+    }
+    @if (current.hasGaps) {
+      <p class="ai-export__notice">
+        This capture contains gaps. Actions may be missing while capture was
+        interrupted.
+      </p>
+    }
+  }
+  <label class="ai-export__label" for="ai-export-scenario"
+    >What happened, and what should be checked?</label
+  >
+  <textarea
+    id="ai-export-scenario"
+    class="ai-export__scenario"
+    data-qa="ai-export-scenario-input"
+    [formControl]="scenarioControl"
+    [maxlength]="maxScenarioLength"
+    rows="3"
+    aria-describedby="ai-export-scenario-hint"
+    placeholder="Opened the page and clicked Refresh once. Check for repeated loads."
+  ></textarea>
+  <p id="ai-export-scenario-hint" class="ai-export__hint">
+    Optional. Describe your actions, expected behavior, and anything unexpected.
+  </p>
+  <label class="ai-export__payload">
+    <input
+      type="checkbox"
+      [formControl]="payloadControl"
+      data-qa="ai-export-payload-checkbox"
+    />
+    Include action payloads
+  </label>
+  <p class="ai-export__hint">
+    Payloads can contain application data. Review the preview before sharing it
+    with an AI agent.
+  </p>
+  <label class="ai-export__label" for="ai-export-preview"
+    >Prompt and captured JSON</label
+  >
+  <textarea
+    id="ai-export-preview"
+    class="ai-export__preview"
+    readonly
+    spellcheck="false"
+    data-qa="ai-export-preview-input"
+    [value]="exportText().text"
+    rows="10"
+  ></textarea>
+  <p
+    class="ai-export__status"
+    role="status"
+    aria-atomic="true"
+    data-qa="ai-export-status"
+  >
+    @if (exportText().isTooLarge) {
+      Export exceeds 256 KiB. Turn off payloads or clear history and record a
+      shorter scenario.
+    } @else if (copyError()) {
+      {{ copyError() }}
+    } @else if (isCopying()) {
+      Copying…
+    } @else if (isCopied()) {
+      Copied. Paste into your AI agent in the application project.
+    }
+  </p>
+  <div class="ai-export__actions">
+    <button
+      type="button"
+      class="tool-button"
+      data-qa="ai-export-close-button"
+      (click)="close()"
+    >
+      Close
+    </button>
+    <button
+      type="button"
+      class="tool-button tool-button--accent"
+      data-qa="ai-export-copy-button"
+      [disabled]="isCopying() || exportText().isTooLarge"
+      (click)="copy()"
+    >
+      Copy
+    </button>
+  </div>
+</dialog>

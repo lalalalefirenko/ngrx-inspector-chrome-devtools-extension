@@ -1,0 +1,80 @@
+@use 'variables' as vars;
+@use 'mixins' as mixins;
+
+:host {
+  display: block;
+  flex-shrink: 0;
+}
+
+.ai-export-trigger {
+  margin: vars.$space-4;
+  width: calc(100% - 1rem);
+}
+
+.ai-export {
+  box-sizing: border-box;
+  width: min(48rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: vars.$space-8;
+  overflow: auto;
+  border: thin solid vars.$border-strong;
+  border-radius: vars.$space-2;
+  color: vars.$text-soft;
+  font: inherit;
+
+  &::backdrop {
+    background: rgb(0 0 0 / 35%);
+  }
+
+  h2 {
+    margin: 0 0 vars.$space-6;
+  }
+
+  &__summary {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  &__hint {
+    color: vars.$text-soft;
+    font-size: 0.75rem;
+  }
+  &__notice {
+    padding: vars.$space-4;
+    background: vars.$bg-danger;
+  }
+  &__label {
+    display: block;
+    margin-bottom: vars.$space-3;
+  }
+  &__scenario,
+  &__preview {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    padding: vars.$space-4;
+    border: thin solid vars.$border-strong;
+    font: inherit;
+    resize: vertical;
+    &:focus-visible {
+      outline: thin solid vars.$primary;
+      outline-offset: 0.125rem;
+    }
+  }
+  &__preview {
+    font-family: vars.$font-mono;
+    min-height: 8rem;
+  }
+  &__payload {
+    @include mixins.flex-center;
+    gap: vars.$space-3;
+  }
+  &__status {
+    min-height: 1.25rem;
+    overflow-wrap: anywhere;
+  }
+  &__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: vars.$space-4;
+  }
+}

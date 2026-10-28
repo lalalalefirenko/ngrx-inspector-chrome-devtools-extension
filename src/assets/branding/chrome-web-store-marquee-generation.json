@@ -1,0 +1,11 @@
+{
+  "tool": "built-in image_gen.imagegen",
+  "reference": "chrome-web-store-small-promo-master.png",
+  "prompt": "Use case: precise-object-edit. Asset type: Chrome Web Store marquee promotional image, exactly 1400 by 560 pixels, landscape aspect ratio 5:2. Input image 1 is the EDIT TARGET: the finished NgRx Inspector green promotional tile. Adapt it into a wider 5:2 banner by extending the existing bright green background horizontally. Preserve the exact dark charcoal magnifying-glass and uppercase Latin A mark from the reference, including circular lens proportions, rim thickness, handle shape, letter geometry and relative positions. Keep the whole symbol centered optically including the handle, at approximately 78 percent of the banner height. Preserve the mark's width-to-height ratio; never stretch or squash the circle. Keep comfortable equal top and bottom margins and the whole handle visible. The bright green background must fill every pixel to all four rectangular canvas edges, same appearance and green palette as the reference. The result should look like the same original promo with more green space at left and right. No new text, no wordmark, no slogan, no border, no white padding, no inset square tile, no transparency, no rounded outer corners, no gradients, no shadows, no mockup, no perspective, no additional graphics, no watermark. Only change framing to fit a 1400x560 marquee.",
+  "transparent_background": false,
+  "exports": {
+    "master": "chrome-web-store-marquee-master.png",
+    "store_upload": "chrome-web-store-marquee-1400x560.png",
+    "resize": "ImageMagick convert -filter Lanczos -resize 1400x560 -strip PNG24:OUTPUT"
+  }
+}

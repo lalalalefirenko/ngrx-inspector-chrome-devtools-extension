@@ -1,0 +1,12 @@
+{
+  "tool": "built-in image_gen.imagegen",
+  "intent": "Create a full-bleed Chrome Web Store small promotional tile from the existing active logo.",
+  "reference": "ngrx-inspector-logo-active.png",
+  "prompt": "Use case: precise-object-edit. Asset type: Chrome Web Store Small promo tile, a landscape rectangular PNG with 11:7 aspect ratio, final delivery 440 by 280 pixels (a higher-resolution 1760 by 1120 master is also acceptable). Input image 1 is the EDIT TARGET and exact NgRx Inspector brand source. Make a landscape promotional tile using this exact logo. Extend the existing light lime-green background seamlessly to all four edges of the whole rectangular canvas. Enlarge and center the existing dark-charcoal magnifying-glass-and-uppercase-A mark so that the mark's complete bounding box occupies about 78 percent of the canvas height, leaving a comfortable margin above and below. Keep the entire handle visible. Preserve the original silhouette, exact circular lens (not oval), rim thickness, rounded diagonal handle, uppercase Latin A geometry, relative positions, and the mark's width-to-height ratio. Optical centering of the full symbol including its handle. Same foreground #111827 and bright green background approximately #4ADE80 as the source, clean flat opaque graphic. Only change the framing and scale to fit a wide banner. Text (verbatim): A, already part of the logo. No new lettering, no title, no slogan, no additional icons, no white areas or white padding, no inset square, no border, no rounded outer tile, no gradients, no shadows, no perspective, no mockup, no watermark. The green background must fill the complete rectangular image.",
+  "transparent_background": false,
+  "exports": {
+    "master": "chrome-web-store-small-promo-master.png",
+    "store_upload": "chrome-web-store-small-promo-440x280.png",
+    "resize": "ImageMagick convert -filter Lanczos -resize 440x280 -strip PNG24:OUTPUT"
+  }
+}
