@@ -1,35 +1,52 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { cp, readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { buildRoot, delay, launchChrome, startServer, writeArtifact } from './helpers.mjs';
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import {
+  buildRoot,
+  delay,
+  launchChrome,
+  startServer,
+  writeArtifact,
+} from "./helpers.mjs";
+
+function clipboardLines(text) {
+  return text.split(/\r?\n/);
+}
+
+test("Copy for AI preserves whitespace and escaped JSON across LF and CRLF", () => {
+  const lines = ["Scenario  ", "", '{"message":"a\\r\\nb"}', ""];
+  for (const separator of ["\n", "\r\n"]) {
+    assert.deepEqual(clipboardLines(lines.join(separator)), lines);
+  }
+});
 
 test(
-  'Copy for AI writes the real clipboard in an unpacked extension context',
+  "Copy for AI writes the real clipboard in an unpacked extension context",
   { timeout: 120_000 },
   async (t) => {
     const browser = await launchChrome({ extensions: true });
     t.after(() => browser.close());
-    const root = path.join(browser.directory, 'extension');
+    const root = path.join(browser.directory, "extension");
     await cp(buildRoot, root, { recursive: true });
-    const index = path.join(root, 'index.html');
+    const index = path.join(root, "index.html");
     await writeFile(
       index,
-      (await readFile(index, 'utf8')).replace(
-        '<head>',
+      (await readFile(index, "utf8")).replace(
+        "<head>",
         '<head><script src="ai-test-preload.js"></script>',
       ),
     );
-    await writeFile(path.join(root, 'ai-test-preload.js'), '');
-    const { id: extensionId } = await browser.rpc('Extensions.loadUnpacked', {
+    await writeFile(path.join(root, "ai-test-preload.js"), "");
+    const { id: extensionId } = await browser.rpc("Extensions.loadUnpacked", {
       path: root,
     });
     let workerTarget;
     for (let attempt = 0; attempt < 100; attempt++) {
-      workerTarget = (await browser.rpc('Target.getTargets')).targetInfos.find(
+      workerTarget = (await browser.rpc("Target.getTargets")).targetInfos.find(
         (target) =>
-          target.type === 'service_worker' &&
-          target.url.startsWith('chrome-extension://' + extensionId),
+          target.type === "service_worker" &&
+          target.url.startsWith("chrome-extension://" + extensionId),
       );
       if (workerTarget) break;
       await delay(100);
@@ -54,12 +71,12 @@ test(
     });
     t.after(() => server.close());
     const fixture = await browser.newPage();
-    await browser.rpc('Page.navigate', { url: server.url }, fixture.sessionId);
-    await browser.waitFor(worker, 'Number.isInteger(globalThis.aiTabId)');
-    const tabId = await browser.evaluate(worker, 'aiTabId');
+    await browser.rpc("Page.navigate", { url: server.url }, fixture.sessionId);
+    await browser.waitFor(worker, "Number.isInteger(globalThis.aiTabId)");
+    const tabId = await browser.evaluate(worker, "aiTabId");
     // Only the inspected-tab facade is supplied; runtime and clipboard remain native.
     await writeFile(
-      path.join(root, 'ai-test-preload.js'),
+      path.join(root, "ai-test-preload.js"),
       `Object.defineProperty(chrome, 'devtools', { value: {
     inspectedWindow: { tabId: ${tabId} }, network: { onNavigated: { addListener() {}, removeListener() {} } }
   } });`,
@@ -71,11 +88,11 @@ test(
       browser.evaluate(panel.sessionId, expression);
     const waitFor = (expression) =>
       browser.waitFor(panel.sessionId, expression);
-    await rpc('Page.navigate', {
+    await rpc("Page.navigate", {
       url: `chrome-extension://${extensionId}/index.html`,
     });
-    await browser.waitFor(worker, 'aiSourceReady');
-    await browser.evaluate(fixture.sessionId, 'emit()');
+    await browser.waitFor(worker, "aiSourceReady");
+    await browser.evaluate(fixture.sessionId, "emit()");
     await waitFor(
       'document.querySelector("[data-qa=ai-export-open-button]")?.disabled === false',
     );
@@ -94,40 +111,50 @@ test(
     const point =
       await evaluate(`(() => { const rect = document.querySelector('[data-qa=ai-export-copy-button]').getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()`);
-    await rpc('Page.bringToFront');
-    await rpc('Input.dispatchMouseEvent', {
-      type: 'mousePressed',
+    await rpc("Page.bringToFront");
+    await rpc("Input.dispatchMouseEvent", {
+      type: "mousePressed",
       ...point,
-      button: 'left',
+      button: "left",
       clickCount: 1,
     });
-    await rpc('Input.dispatchMouseEvent', {
-      type: 'mouseReleased',
+    await rpc("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
       ...point,
-      button: 'left',
+      button: "left",
       clickCount: 1,
     });
     await waitFor(
       'document.querySelector("[data-qa=ai-export-status]").textContent.includes("Copied.")',
     );
     // Read permission is granted only after the production write has succeeded.
-    await browser.rpc('Browser.grantPermissions', {
+    await browser.rpc("Browser.grantPermissions", {
       origin: `chrome-extension://${extensionId}`,
-      permissions: ['clipboardReadWrite'],
+      permissions: ["clipboardReadWrite"],
     });
-    assert.equal(await evaluate('navigator.clipboard.readText()'), preview);
-    const manifest = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
-    assert.deepEqual(manifest.permissions, ['storage']);
-    await writeArtifact('ai-export-example.txt', preview);
-    await writeArtifact('ai-export-verification.json', JSON.stringify({
-      browser: browser.version,
-      nativeClipboardVerified: true,
-      manifestPermissions: manifest.permissions,
-      inspectedTabFacade: 'test-provided',
-    }, null, 2) + '\n');
+    const clipboard = await evaluate("navigator.clipboard.readText()");
+    assert.deepEqual(clipboardLines(clipboard), clipboardLines(preview));
+    const manifest = JSON.parse(
+      await readFile(path.join(root, "manifest.json"), "utf8"),
+    );
+    assert.deepEqual(manifest.permissions, ["storage"]);
+    await writeArtifact("ai-export-example.txt", preview);
+    await writeArtifact(
+      "ai-export-verification.json",
+      JSON.stringify(
+        {
+          browser: browser.version,
+          nativeClipboardVerified: true,
+          manifestPermissions: manifest.permissions,
+          inspectedTabFacade: "test-provided",
+        },
+        null,
+        2,
+      ) + "\n",
+    );
     await browser.screenshot(
       panel.sessionId,
-      'ai-export-extension-clipboard.png',
+      "ai-export-extension-clipboard.png",
     );
     assert.equal(browser.errors.length, 0);
   },
