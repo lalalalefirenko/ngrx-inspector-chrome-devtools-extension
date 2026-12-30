@@ -41,7 +41,7 @@ describe('ActionDiffComponent', () => {
   });
 
   function select(action: NgrxActionRecord): void {
-    store.select(action.id);
+    store.select(store.rowFor(action).recordId);
     fixture.componentRef.setInput('action', action);
     fixture.componentRef.setInput('previousAction', store.selectedPreviousAction());
     fixture.detectChanges();

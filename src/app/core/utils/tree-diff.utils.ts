@@ -59,13 +59,11 @@ export function computeStateTreeDiff(
   const children: StateTreeDiffNode[] = [];
 
   keys.forEach((childKey) => {
-    const prevVal = prevObj[childKey];
-    const currVal = currObj[childKey];
-
-    // Skip if both undefined
-    if (prevVal === undefined && currVal === undefined) return;
-
-    const child = computeStateTreeDiff(prevVal, currVal, childKey);
+    const child = computeStateTreeDiff(
+      Object.hasOwn(prevObj, childKey) ? prevObj[childKey] : undefined,
+      Object.hasOwn(currObj, childKey) ? currObj[childKey] : undefined,
+      childKey,
+    );
     if (child) children.push(child);
   });
 

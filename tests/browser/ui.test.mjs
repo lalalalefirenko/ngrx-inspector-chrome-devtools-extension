@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { delay, launchChrome, startServer, writeArtifact } from "./helpers.mjs";
-import { panelPrelude } from "./fixtures.mjs";
+import { openMockPanel, panelPrelude } from "./fixtures.mjs";
 
 // Chrome APIs are simulated here; extension.test.mjs covers actual runtime/tabs ports.
 test(
@@ -470,3 +470,54 @@ test(
     }
   },
 );
+
+test("selection distinguishes repeated IDs and the search survives navigation", async (t) => {
+  const { evaluate, waitFor } = await openMockPanel(t);
+  await evaluate(`
+    ngrxUITest.emit({ id: 7, type: 'First', state: {}, timestamp: 1 });
+    ngrxUITest.emit({ id: 7, type: 'Second', state: {}, timestamp: 2 });
+  `);
+  await waitFor("document.querySelectorAll('.row').length === 2");
+  for (const index of [1, 0]) {
+    await evaluate(`document.querySelectorAll('.row')[${index}].click()`);
+    const expected = index ? "Second" : "First";
+    await waitFor(
+      `document.querySelector('.selected-action-type')?.textContent === '${expected}'`,
+    );
+    assert.equal(
+      await evaluate(
+        "document.querySelector('.selected-action-id').textContent",
+      ),
+      "#7",
+    );
+    assert.equal(
+      await evaluate("document.querySelectorAll('.row.active').length"),
+      1,
+    );
+  }
+  await evaluate(`(() => {
+    const input = document.querySelector('.filter');
+    input.value = 'Second';
+    input.dispatchEvent(new Event('input'));
+  })()`);
+  await waitFor("document.querySelectorAll('.row').length === 1");
+  await evaluate(`
+    ngrxUITest.navigate();
+    ngrxUITest.emit({ id: 0, type: 'Other', state: {}, timestamp: 3 });
+    ngrxUITest.emit({ id: 1, type: 'Second page', state: {}, timestamp: 4 });
+  `);
+  await waitFor(
+    "document.querySelector('.row[title=\"Second page\"]') !== null",
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.filter').value"),
+    "Second",
+  );
+  assert.equal(await evaluate("document.querySelectorAll('.row').length"), 1);
+  await evaluate("document.querySelector('.clear-btn').click()");
+  await evaluate(
+    "ngrxUITest.emit({ id: 2, type: 'Other', state: {}, timestamp: 5 })",
+  );
+  await waitFor("document.querySelector('.row')?.title === 'Other'");
+  assert.equal(await evaluate("document.querySelector('.filter').value"), "");
+});

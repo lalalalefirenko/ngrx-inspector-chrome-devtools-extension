@@ -173,7 +173,21 @@ test(
         );
         return { targetId, sessionId };
       };
+      // The reply must reach the page synchronously, before its first snapshot.
+      assert.equal(
+        await evaluate(
+          fixture,
+          `(() => {
+            window.captureActive = null;
+            window.addEventListener('ngrx-inspector:capture', e => window.captureActive = e.detail);
+            window.dispatchEvent(new Event('ngrx-inspector:ready'));
+            return window.captureActive;
+          })()`,
+        ),
+        false,
+      );
       panel = await openPanel();
+      assert.equal(await evaluate(fixture, "captureActive"), true);
       assert.equal(
         await evaluate(
           panel.sessionId,
@@ -211,6 +225,7 @@ test(
         panel.sessionId,
         "document.querySelector('.connection-status').getAttribute('data-state') === 'paused'",
       );
+      await waitFor(fixture, "captureActive === false");
       await evaluate(fixture, "emitActions(3000)");
       await waitFor(fixture, "received === sent");
       assert.equal(await evaluate(worker, "captureProbe.snapshots"), 2);
@@ -237,6 +252,7 @@ test(
         ),
         2,
       );
+      assert.equal(await evaluate(fixture, "captureActive"), true);
       await evaluate(fixture, "emitActions(1)");
       await waitFor(
         panel.sessionId,

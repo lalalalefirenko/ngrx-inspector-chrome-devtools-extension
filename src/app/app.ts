@@ -2,10 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
-  EffectRef,
   inject,
-  Signal,
   signal,
   WritableSignal,
 } from '@angular/core';
@@ -15,9 +12,8 @@ import { SettingsComponent } from './layout/components/settings/settings.compone
 import { AiContextExportComponent } from './layout/components/ai-context-export/ai-context-export.component';
 import { ActionsStore } from './core/services/actions-store.service';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { debounceTime, distinctUntilChanged, map } from 'rxjs';
-import { Nullable } from './core/types/nullable.type';
 import { ClearAllSvgComponent } from './layout/components/svg/clear-all-svg/clear-all-svg.component';
 import { SettingsSvgComponent } from './layout/components/svg/settings-svg/settings-svg.component';
 import {
@@ -95,28 +91,19 @@ export class App {
     nonNullable: true,
   });
 
-  /**
-   * Signal containing the new value of the actions search control.
-   */
-  readonly searchValue: Signal<Nullable<string>> = toSignal(
-    this.searchControl.valueChanges.pipe(
-      map((value: string): string => (value && value.length >= 2 ? value : '')),
-      distinctUntilChanged(),
-      debounceTime(300),
-    ),
-  );
-
   //endregion
-  //region Effects
 
-  /**
-   * Effect responsible for updating the search value in the actions store.
-   */
-  readonly permitSearchByControlNewValue: EffectRef = effect((): void =>
-    this._storeService.searchValue.set(this.searchValue() || ''),
-  );
+  constructor() {
+    this.searchControl.valueChanges
+      .pipe(
+        map((value) => (value.length >= 2 ? value : '')),
+        distinctUntilChanged(),
+        debounceTime(300),
+        takeUntilDestroyed(),
+      )
+      .subscribe((value) => this._storeService.searchValue.set(value));
+  }
 
-  //endregion
   //region Events
 
   /**

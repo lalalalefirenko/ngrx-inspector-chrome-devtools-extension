@@ -1,4 +1,7 @@
-import { CdkVirtualForOf, CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
+import {
+  CdkVirtualForOf,
+  CdkVirtualScrollViewport,
+} from '@angular/cdk/scrolling';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -41,7 +44,7 @@ describe('ActionsListComponent', () => {
   it('shows the selected action separately after history evicts it', () => {
     const selected = record(1, '[Users] Load Success');
     store.add(selected);
-    store.select(selected.id);
+    store.select(store.rowFor(selected).recordId);
     for (let id = 2; id <= 250; id++) store.add(record(id));
     fixture.detectChanges();
 
@@ -91,6 +94,20 @@ describe('ActionsListComponent', () => {
     expect(store.selectedAction()).toBe(selected);
   });
 
+  it('selects the latest record when source IDs repeat', () => {
+    const first = record(42, 'First');
+    const latest = record(42, 'Latest');
+    store.add(first);
+    store.add(latest);
+    fixture.detectChanges();
+
+    fixture.nativeElement.querySelector('.latest-action').click();
+    expect(store.selectedAction()).toBe(latest);
+    expect(
+      store.captureExportSnapshot().entries.map((e) => e.record.id),
+    ).toEqual([42, 42]);
+  });
+
   it('disables Latest action when there are no matching events', () => {
     store.add(record(1));
     store.select(1);
@@ -130,7 +147,7 @@ describe('ActionsListComponent', () => {
       .injector.get(CdkVirtualForOf);
     const firstRows = [...(repeater.cdkVirtualForOf as Iterable<unknown>)];
 
-    expect(firstRows).toEqual([{ id: 1, type: 'First' }]);
+    expect(firstRows).toEqual([{ recordId: 1, type: 'First' }]);
     expect(firstRows[0]).not.toBe(first);
     store.add(record(2));
     fixture.detectChanges();

@@ -3,6 +3,26 @@ import { describe, expect, it } from 'vitest';
 import { computeStateTreeDiff } from '../../../core/utils/tree-diff.utils';
 import { DiffTreeComponent } from './diff-tree.component';
 
+describe('Diff tree value formatting', () => {
+  it('uses compact first-item previews when a value changes container type', () => {
+    const fixture = TestBed.createComponent(DiffTreeComponent);
+    const node = computeStateTreeDiff(
+      { title: 'Book', enabled: false },
+      [{ count: 0 }, { count: 2 }],
+      'value',
+    );
+    fixture.componentRef.setInput('node', { ...node, isRoot: true });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.before').textContent).toBe(
+      '{title: "Book",...}',
+    );
+    expect(fixture.nativeElement.querySelector('.after').textContent).toBe(
+      '[{count: 0},...]',
+    );
+  });
+});
+
 describe('identified array diff presentation', () => {
   it('names the removed entity and its previous index without showing shifted entities', () => {
     const fixture = TestBed.createComponent(DiffTreeComponent);

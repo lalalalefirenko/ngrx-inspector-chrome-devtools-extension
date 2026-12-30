@@ -1,6 +1,7 @@
 (() => {
   let sourcePort = null;
   let detected = false;
+  let bridgeReady = false;
   let detectionNotified = false;
 
   // Navigation checks need only this document's detection flag, never its snapshots.
@@ -8,12 +9,37 @@
     if (message?.type === "NGRX_DETECTION_QUERY") sendResponse({ detected });
   });
 
+  function publishCapture() {
+    if (!bridgeReady) return;
+    window.dispatchEvent(
+      new globalThis.CustomEvent("ngrx-inspector:capture", {
+        detail: sourcePort !== null,
+      }),
+    );
+  }
+
+  function releaseSource(port) {
+    if (sourcePort !== port) return;
+    sourcePort = null;
+    publishCapture();
+  }
+
   function closeSource(port) {
-    if (sourcePort === port) sourcePort = null;
+    releaseSource(port);
     try {
       port.disconnect();
     } catch {
       // The extension context may have been invalidated.
+    }
+  }
+
+  function sendToSource(message) {
+    const port = sourcePort;
+    if (!port) return;
+    try {
+      port.postMessage(message);
+    } catch {
+      closeSource(port);
     }
   }
 
@@ -24,37 +50,12 @@
     const previous = sourcePort;
     sourcePort = port;
     if (previous) closeSource(previous);
-    port.onDisconnect.addListener(() => {
-      if (sourcePort === port) sourcePort = null;
-    });
-    try {
-      port.postMessage({ type: "SOURCE_STATUS", detected });
-    } catch {
-      closeSource(port);
-    }
+    port.onDisconnect.addListener(() => releaseSource(port));
+    sendToSource({ type: "SOURCE_STATUS", detected });
+    if (sourcePort === port) publishCapture();
   });
 
-  function isActionRecord(record) {
-    return (
-      typeof record === "object" &&
-      record !== null &&
-      !Array.isArray(record) &&
-      typeof record.id === "number" &&
-      Number.isFinite(record.id) &&
-      typeof record.type === "string" &&
-      record.type.trim().length > 0 &&
-      typeof record.timestamp === "number" &&
-      Number.isFinite(record.timestamp) &&
-      Object.hasOwn(record, "state") &&
-      (record.isMeta === undefined || typeof record.isMeta === "boolean") &&
-      (record.isNew === undefined || typeof record.isNew === "boolean")
-    );
-  }
-
-  window.addEventListener("message", (event) => {
-    if (event.source !== window || event.data?.source !== "ngrx-inspector")
-      return;
-    if (!isActionRecord(event.data.payload)) return;
+  function markDetected() {
     detected = true;
 
     if (!detectionNotified) {
@@ -67,13 +68,24 @@
         detectionNotified = false;
       }
     }
+  }
 
-    const port = sourcePort;
-    if (!port) return;
-    try {
-      port.postMessage({ type: "NGRX_ACTION", action: event.data.payload });
-    } catch {
-      closeSource(port);
+  // Reply synchronously before the bridge sends its first snapshot.
+  window.addEventListener("ngrx-inspector:ready", () => {
+    bridgeReady = true;
+    publishCapture();
+    const wasDetected = detected;
+    markDetected();
+    if (!wasDetected) sendToSource({ type: "SOURCE_STATUS", detected });
+  });
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.data?.source !== "ngrx-inspector")
+      return;
+    if (!globalThis.ngrxInspectorIsActionRecord(event.data.payload)) return;
+    markDetected();
+    if (sourcePort) {
+      sendToSource({ type: "NGRX_ACTION", action: event.data.payload });
     }
   });
 

@@ -1,24 +1,12 @@
+import '../../../../action-record.js';
 import { RuntimeMessage } from '../models/chrome-runtime-message.model';
 import { NgrxActionRecord } from '../models/ngrx-action-record.model';
 
-/** Validates serialized records at the Chrome runtime boundary. */
-export function isNgrxActionRecord(value: unknown): value is NgrxActionRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    return false;
-
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record['id'] === 'number' &&
-    Number.isFinite(record['id']) &&
-    typeof record['type'] === 'string' &&
-    record['type'].trim().length > 0 &&
-    typeof record['timestamp'] === 'number' &&
-    Number.isFinite(record['timestamp']) &&
-    Object.hasOwn(record, 'state') &&
-    (record['isMeta'] === undefined || typeof record['isMeta'] === 'boolean') &&
-    (record['isNew'] === undefined || typeof record['isNew'] === 'boolean')
-  );
-}
+// The same classic script runs before content-script.js at document_start.
+declare function ngrxInspectorIsActionRecord(
+  value: unknown,
+): value is NgrxActionRecord;
+export const isNgrxActionRecord = ngrxInspectorIsActionRecord;
 
 export function isNgrxActionMessage(
   value: unknown,

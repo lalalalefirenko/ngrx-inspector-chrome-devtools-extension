@@ -144,10 +144,10 @@ describe('ActionsBridgeService', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('fully resets history, selection, search, pins and highlights on navigation', () => {
+  it('preserves the search while resetting history, selection, pins and highlights on navigation', () => {
     TestBed.inject(ActionsBridgeService);
     port.onMessage.emit({ type: 'NGRX_ACTION', payload: validAction });
-    store.select(validAction.id);
+    store.select(store.rowFor(validAction).recordId);
     store.searchValue.set('Increment');
     store.pinNode(['count']);
     navigated.emit('https://next-page.example');
@@ -155,7 +155,7 @@ describe('ActionsBridgeService', () => {
     expect(store.actions()).toEqual([]);
     expect(store.selectedAction()).toBeUndefined();
     expect(store.pinnedPath()).toBeNull();
-    expect(store.searchValue()).toBe('');
+    expect(store.searchValue()).toBe('Increment');
     expect(store.newIds().size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
     const next = { ...validAction, state: { count: 0 } };

@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { Event, CustomEvent, EventTarget } = globalThis;
 
 const action = {
   id: 1,
@@ -46,14 +47,16 @@ function port(name = "ngrx-inspector") {
 
 function contentHarness(sendMessage) {
   const messages = [];
-  const onMessage = event();
   const onRuntimeMessage = event();
   const onConnect = event();
-  const page = {
-    addEventListener: (_type, listener) => onMessage.addListener(listener),
-  };
-  vm.runInNewContext(script("content-script.js"), {
+  const page = new EventTarget();
+  const capture = [];
+  page.addEventListener("ngrx-inspector:capture", (e) =>
+    capture.push(e.detail),
+  );
+  const context = vm.createContext({
     window: page,
+    CustomEvent,
     chrome: {
       runtime: {
         onConnect,
@@ -65,8 +68,14 @@ function contentHarness(sendMessage) {
       },
     },
   });
+  const [content] = JSON.parse(script("manifest.json")).content_scripts;
+  for (const file of content.js) {
+    vm.runInContext(script(file), context, { filename: file });
+  }
   return {
     messages,
+    capture,
+    ready: () => page.dispatchEvent(new Event("ngrx-inspector:ready")),
     query(message = { type: "NGRX_DETECTION_QUERY" }) {
       let response;
       onRuntimeMessage.emit(message, {}, (value) => {
@@ -79,7 +88,12 @@ function contentHarness(sendMessage) {
       return source;
     },
     emit: (payload, source = page) =>
-      onMessage.emit({ source, data: { source: "ngrx-inspector", payload } }),
+      page.dispatchEvent(
+        Object.assign(new Event("message"), {
+          source,
+          data: { source: "ngrx-inspector", payload },
+        }),
+      ),
   };
 }
 
@@ -265,6 +279,51 @@ test("content script retries detection after asynchronous and synchronous notifi
   assert.equal(detections, 3);
 });
 
+test("bridge readiness detects NgRx without sending state and tracks the live source", () => {
+  const harness = contentHarness();
+  harness.ready();
+  assert.equal(harness.query().detected, true);
+  assert.equal(harness.messages.at(-1).type, "NGRX_DETECTED");
+  assert.deepEqual(harness.capture, [false]);
+  const first = harness.connect();
+  assert.equal(first.messages[0].detected, true);
+  assert.deepEqual(harness.capture, [false, true]);
+  first.disconnect();
+  assert.deepEqual(harness.capture, [false, true, false]);
+  const reopened = harness.connect();
+  assert.equal(harness.capture.at(-1), true);
+  assert.equal(reopened.actions.length, 0);
+});
+
+test("a failed source handshake never starts capture", () => {
+  const harness = contentHarness();
+  harness.ready();
+  const broken = port("ngrx-inspector-source");
+  broken.postMessage = () => {
+    throw new Error("closed");
+  };
+  harness.connect(broken);
+  assert.ok(broken.disconnected);
+  assert.ok(harness.capture.every((value) => value === false));
+});
+
+test("only a requesting bridge gets capture signals, including a late bridge", () => {
+  const harness = contentHarness();
+  const first = harness.connect();
+  assert.deepEqual(harness.capture, []);
+  harness.ready();
+  assert.equal(first.messages.at(-1).detected, true);
+  assert.deepEqual(harness.capture, [true]);
+  const current = harness.connect();
+  first.onDisconnect.emit();
+  assert.ok(harness.capture.every(Boolean));
+  current.postMessage = () => {
+    throw new Error("closed");
+  };
+  harness.emit(action);
+  assert.equal(harness.capture.at(-1), false);
+});
+
 test("content script ignores malformed payloads and messages from other windows", () => {
   const harness = contentHarness();
   const source = harness.connect();
@@ -285,6 +344,22 @@ test("content script ignores malformed payloads and messages from other windows"
   harness.emit(action, {});
   assert.equal(source.actions.length, 0);
   assert.equal(harness.messages.length, 1);
+});
+
+test("content script requires own state and keeps valid records intact", () => {
+  const harness = contentHarness();
+  const source = harness.connect();
+  const fields = { id: 0, type: "Reset", timestamp: 0 };
+  harness.emit(Object.assign(Object.create({ state: {} }), fields));
+  harness.emit(Object.assign([], action));
+  assert.equal(harness.query().detected, false);
+  assert.equal(source.actions.length, 0);
+
+  const valid = { ...fields, state: false, isNew: false, isMeta: true };
+  harness.emit(valid);
+  assert.equal(harness.query().detected, true);
+  assert.equal(source.actions.length, 1);
+  assert.equal(source.actions[0].action, valid);
 });
 
 test("content script accepts a null state and absent payload", () => {

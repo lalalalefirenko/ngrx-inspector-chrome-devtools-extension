@@ -5,6 +5,19 @@ import {
 } from './tree-diff.utils';
 
 describe('state tree diff', () => {
+  it.each(['constructor', 'toString', '__proto__'])(
+    'compares only own properties when adding or removing %s',
+    (key) => {
+      const state = { [key]: 'value' };
+      expect(computeStateTreeDiff({}, state, 'root')?.children).toEqual([
+        { key, kind: 'added', after: 'value' },
+      ]);
+      expect(computeStateTreeDiff(state, {}, 'root')?.children).toEqual([
+        { key, kind: 'removed', before: 'value' },
+      ]);
+    },
+  );
+
   it('reports only the removed entity when deleting the first identified array item', () => {
     const result = computeStateTreeDiff(
       [{ id: 1 }, { id: 2 }, { id: 3 }],

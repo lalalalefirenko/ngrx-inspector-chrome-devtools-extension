@@ -59,6 +59,22 @@ describe('App connection recovery', () => {
     vi.unstubAllGlobals();
   });
 
+  it('reapplies the same search entered immediately after clearing history', () => {
+    const app = fixture.componentInstance;
+    const store = TestBed.inject(ActionsStore);
+    const search = () => {
+      app.searchControl.setValue('Increment');
+      vi.advanceTimersByTime(300);
+      fixture.detectChanges();
+      expect(store.searchValue()).toBe('Increment');
+    };
+
+    search();
+    app.clearActionsData();
+    expect(store.searchValue()).toBe('');
+    search();
+  });
+
   it('announces a transport interruption while preserving inspection and prevents a diff across the gap', () => {
     const store = TestBed.inject(ActionsStore);
     const status = () =>

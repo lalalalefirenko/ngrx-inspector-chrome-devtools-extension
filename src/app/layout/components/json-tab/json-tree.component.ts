@@ -11,7 +11,7 @@ import {
   WritableSignal,
 } from '@angular/core';
 import { JsonTreeNode } from '../../../core/models/json-tree-node.model';
-import { previewNodeValue } from '../../../core/utils/tree.utils';
+import { formatTreeValue, previewNodeValue } from '../../../core/utils/tree.utils';
 import { buildJsonTreeChildren } from '../../../core/utils/json-tree.utils';
 
 /**
@@ -79,13 +79,9 @@ export class JsonTreeComponent {
   /**
    * Formatted value of the current tree node (if it has no child nodes).
    */
-  readonly formattedNodeValue: Signal<string> = computed((): string => {
-    const node = this.node();
-    if (node.containerType && node.childCount === 0) {
-      return node.containerType === 'array' ? '[]' : '{}';
-    }
-    return this._format(node.value);
-  });
+  readonly formattedNodeValue: Signal<string> = computed(() =>
+    this.hasChildren() ? '' : formatTreeValue(this.node().value),
+  );
 
   //endregion
   //region Events
@@ -127,25 +123,6 @@ export class JsonTreeComponent {
     if (this.hasChildren()) {
       this.collapsed.update((v: boolean): boolean => !v);
     }
-  }
-
-  //endregion
-  //region Private
-
-  /**
-   * Formats the value of the current tree node (if it has no child nodes).
-   *
-   * @param value The value to format.
-   * @returns Formatted string representation of the value.
-   */
-  private _format(value: unknown): string {
-    if (value === null) return 'null';
-    if (value === undefined) return 'undefined';
-    if (typeof value === 'string') return `"${value}"`;
-    if (typeof value === 'boolean') return String(value);
-    if (typeof value === 'number') return String(value);
-
-    return '';
   }
 
   //endregion

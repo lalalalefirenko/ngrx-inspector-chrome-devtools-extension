@@ -9,13 +9,16 @@ import {
   viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrolling';
+import {
+  CdkVirtualScrollViewport,
+  ScrollingModule,
+} from '@angular/cdk/scrolling';
 
-import { ActionsStore } from '../../../core/services/actions-store.service';
-import { NgrxActionRecord } from '../../../core/models/ngrx-action-record.model';
+import {
+  ActionListRow,
+  ActionsStore,
+} from '../../../core/services/actions-store.service';
 import { Nullable } from '../../../core/types/nullable.type';
-
-type ActionListRow = Readonly<Pick<NgrxActionRecord, 'id' | 'type'>>;
 
 /**
  * Component displaying the list of NgRx actions (with virtualization).
@@ -45,27 +48,27 @@ export class ActionsListComponent {
   //endregion
   //region Fields
 
-  /** CDK caches view contexts, so they must not reference full state snapshots. */
-  private readonly _rows = new WeakMap<NgrxActionRecord, ActionListRow>();
-
   protected readonly visibleRows = computed(() =>
-    this._store.visibleActions().map(action => this._rowFor(action)),
+    this._store.visibleActions().map((action) => this._store.rowFor(action)),
   );
 
   /**
    * The currently selected action.
    */
-  protected readonly selectedRow: Signal<Nullable<ActionListRow>> = computed(() => {
-    const action = this._store.selectedAction();
-    return action ? this._rowFor(action) : undefined;
-  });
+  protected readonly selectedRow: Signal<Nullable<ActionListRow>> = computed(
+    () => {
+      const action = this._store.selectedAction();
+      return action ? this._store.rowFor(action) : undefined;
+    },
+  );
 
   /**
    * Signal with the set of IDs of new (highlighted) actions.
    */
   protected readonly newIds: Signal<ReadonlySet<number>> = this._store.newIds;
 
-  protected readonly retainedSelectedAction = this._store.retainedSelectedAction;
+  protected readonly retainedSelectedAction =
+    this._store.retainedSelectedAction;
 
   protected readonly latestVisibleAction = this._store.latestVisibleAction;
 
@@ -80,7 +83,7 @@ export class ActionsListComponent {
    * @param action NgRx action that was clicked.
    */
   actionClickHandler(action: ActionListRow): void {
-    this._store.select(action.id);
+    this._store.select(action.recordId);
     this.actionClicked.emit();
   }
 
@@ -88,9 +91,8 @@ export class ActionsListComponent {
     const latest = this.latestVisibleAction();
     if (!latest) return;
 
-    this._store.select(latest.id);
+    this.actionClickHandler(this._store.rowFor(latest));
     this._viewport()?.scrollToIndex(this.visibleRows().length - 1);
-    this.actionClicked.emit();
   }
 
   //endregion
@@ -104,16 +106,7 @@ export class ActionsListComponent {
    * @returns The unique identifier of the action.
    */
   trackById(index: number, action: ActionListRow): number {
-    return action.id;
-  }
-
-  private _rowFor(action: NgrxActionRecord): ActionListRow {
-    let row = this._rows.get(action);
-    if (!row) {
-      row = { id: action.id, type: action.type };
-      this._rows.set(action, row);
-    }
-    return row;
+    return action.recordId;
   }
 
   //endregion

@@ -20,7 +20,7 @@
       *cdkVirtualFor="let action of visibleRows(); trackBy: trackById"
       class="row"
       [class.active]="selectedRow() === action"
-      [class.new]="newIds().has(action.id)"
+      [class.new]="newIds().has(action.recordId)"
       (click)="actionClickHandler(action)"
       [title]="action.type"
       [attr.aria-pressed]="selectedRow() === action"

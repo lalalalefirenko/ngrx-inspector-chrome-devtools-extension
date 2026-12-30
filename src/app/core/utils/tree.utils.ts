@@ -30,3 +30,20 @@ export const previewNodeValue = <T extends TreeNode<T>>(node: T): string => {
   // OBJECT
   return '{...}';
 };
+
+/** Render a leaf or a compact preview of an added, removed or replaced subtree. */
+export function formatTreeValue(value: unknown): string {
+  if (typeof value === 'string') return `"${value}"`;
+  if (value === null || typeof value !== 'object') return String(value);
+
+  if (Array.isArray(value)) {
+    return value.length ? `[${formatTreeValue(value[0])},...]` : '[]';
+  }
+
+  const keys = Object.keys(value);
+  if (!keys.length) return '{}';
+
+  const key = keys[0];
+  const first = (value as Record<string, unknown>)[key];
+  return `{${key}: ${formatTreeValue(first)}${keys.length > 1 ? ',...' : ''}}`;
+}

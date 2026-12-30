@@ -32,6 +32,7 @@
               "devtools.html",
               "devtools.js",
               "background.js",
+              "action-record.js",
               "content-script.js"
             ],
             "stylePreprocessorOptions": {

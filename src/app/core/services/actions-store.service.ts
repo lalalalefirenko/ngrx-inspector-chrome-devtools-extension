@@ -15,6 +15,9 @@ import { containsSearchWords, normalize } from '../utils/string.utils';
 import { SelectedActionContext } from '../models/selected-action-context.model';
 import { AiExportSnapshot } from '../models/ai-context-export.model';
 
+/** Lightweight identity for CDK views, which may outlive the snapshot. */
+export type ActionListRow = Readonly<{ recordId: number; type: string }>;
+
 /**
  * Store service for managing NgRx action history.
  * Provides storage, highlighting of new actions, and virtualized list management.
@@ -42,6 +45,9 @@ export class ActionsStore implements OnDestroy {
   private readonly _selection: WritableSignal<
     SelectedActionContext | undefined
   > = signal(undefined);
+
+  private readonly _rows = new WeakMap<NgrxActionRecord, ActionListRow>();
+  private _nextRecordId = 1;
 
   private readonly _captureStarts = new WeakSet<NgrxActionRecord>();
 
@@ -201,21 +207,27 @@ export class ActionsStore implements OnDestroy {
    * @param action NgRx action record to add
    */
   add(action: NgrxActionRecord): void {
-    if (this._captureInterrupted) {
+    const list = this._actionsSig();
+    // Even a replay of the same object is a separate occurrence.
+    if (this._rows.has(action)) action = { ...action };
+    const { recordId } = this.rowFor(action);
+
+    if (this._captureInterrupted || hasSequenceGap(list.at(-1), action)) {
       this._captureStarts.add(action);
       this._captureInterrupted = false;
     }
-    const list = this._actionsSig();
     const evicted = list.length >= this.MAX_ACTIONS ? list[0] : undefined;
-    if (evicted && !evicted.isMeta) this._evictedActionCount++;
+    if (evicted && !evicted.isMeta) {
+      this._evictedActionCount++;
+      this._highlightExpiries.delete(this.rowFor(evicted).recordId);
+    }
     const next = evicted ? list.slice(1) : list.slice();
     next.push(action);
     this._actionsSig.set(next);
 
-    if (evicted && !next.some((record) => record.id === evicted.id)) {
-      this._highlightExpiries.delete(evicted.id);
+    if (!action.isMeta) {
+      this._highlightExpiries.set(recordId, Date.now() + this.NEW_DURATION);
     }
-    this._highlightExpiries.set(action.id, Date.now() + this.NEW_DURATION);
     this._newIdsSig.set(new Set(this._highlightExpiries.keys()));
     this._scheduleHighlightExpiry();
   }
@@ -224,18 +236,11 @@ export class ActionsStore implements OnDestroy {
   captureExportSnapshot(): AiExportSnapshot {
     const records = this._actionsSig();
     return {
-      entries: records.flatMap((record, index) => {
-        if (record.isMeta) return [];
-        const hasGapBefore = this._captureStarts.has(record);
-        return [
-          {
-            record,
-            previousRecord:
-              index > 0 && !hasGapBefore ? records[index - 1] : undefined,
-            hasGapBefore,
-          },
-        ];
-      }),
+      entries: records.flatMap((record, index) =>
+        record.isMeta
+          ? []
+          : [{ record, ...this._comparisonAt(records, index) }],
+      ),
       retentionLimit: this.MAX_ACTIONS,
       evictedActionCount: this._evictedActionCount,
       isStartTruncated: this._evictedActionCount > 0,
@@ -244,24 +249,26 @@ export class ActionsStore implements OnDestroy {
     };
   }
 
-  /**
-   * Selects an action by its ID.
-   *
-   * @param id ID of the action to select
-   */
-  select(id: number): void {
+  /** Original bridge IDs may repeat. Only the local row key identifies a click. */
+  rowFor(action: NgrxActionRecord): ActionListRow {
+    let row = this._rows.get(action);
+    if (!row) {
+      row = { recordId: this._nextRecordId++, type: action.type };
+      this._rows.set(action, row);
+    }
+    return row;
+  }
+
+  select(recordId: number): void {
     const actions = this._actionsSig();
     const index = actions.findIndex(
-      (action) => action.id === id && !action.isMeta,
+      (action) => !action.isMeta && this.rowFor(action).recordId === recordId,
     );
     if (index < 0 || this.selectedAction() === actions[index]) return;
 
     this._selection.set({
       action: actions[index],
-      previousAction:
-        index > 0 && !this._captureStarts.has(actions[index])
-          ? actions[index - 1]
-          : undefined,
+      previousAction: this._comparisonAt(actions, index).previousRecord,
     });
   }
 
@@ -270,31 +277,16 @@ export class ActionsStore implements OnDestroy {
     this._captureInterrupted = true;
   }
 
-  /**
-   * Clears visible history while preserving the last snapshot as a diff baseline.
-   * Also clears selection, search, pins and highlight timers.
-   */
+  /** Manual clear also resets the search field and retains a diff baseline. */
   clear(): void {
-    this._evictedActionCount = 0;
-    this._historyEpoch.update((epoch) => epoch + 1);
-    if (this._actionsSig().length > 0) {
-      this._clearAllExceptLastAction();
-    } else {
-      this._actionsSig.set([]);
-    }
-
-    this._selection.set(undefined);
     this.searchValue.set('');
-    this.unpinNode();
-    this._newIdsSig.set(new Set());
-    this._clearAllHighlightTimers();
+    this._clearHistory(this._actionsSig().at(-1));
   }
 
-  /** Starts a new page session without retaining a previous state snapshot. */
+  /** Navigation starts a fresh capture while the active search stays in effect. */
   reset(): void {
     this._captureInterrupted = false;
-    this._actionsSig.set([]);
-    this.clear();
+    this._clearHistory();
   }
 
   ngOnDestroy(): void {
@@ -319,6 +311,26 @@ export class ActionsStore implements OnDestroy {
 
   //endregion
   //region Private Methods
+
+  /** Diff and AI export share the same unfiltered comparison boundary. */
+  private _comparisonAt(records: readonly NgrxActionRecord[], index: number) {
+    const hasGapBefore = this._captureStarts.has(records[index]);
+    return {
+      hasGapBefore,
+      previousRecord:
+        index > 0 && !hasGapBefore ? records[index - 1] : undefined,
+    };
+  }
+
+  private _clearHistory(baseline?: NgrxActionRecord): void {
+    this._evictedActionCount = 0;
+    this._historyEpoch.update((epoch) => epoch + 1);
+    this._actionsSig.set(baseline ? [{ ...baseline, isMeta: true }] : []);
+    this._selection.set(undefined);
+    this.unpinNode();
+    this._newIdsSig.set(new Set());
+    this._clearAllHighlightTimers();
+  }
 
   /** One scheduler expires highlights without closing over snapshots. */
   private _scheduleHighlightExpiry(): void {
@@ -352,19 +364,18 @@ export class ActionsStore implements OnDestroy {
     this._highlightExpiries.clear();
   }
 
-  /**
-   * Clears all actions except the last one, marking it as a meta action.
-   * Uses the raw actions list (not filtered) to always get the true last action.
-   */
-  private _clearAllExceptLastAction(): void {
-    const actions: NgrxActionRecord[] = this._actionsSig();
-    const lastAction: NgrxActionRecord = {
-      ...actions[actions.length - 1],
-      isMeta: true,
-    };
-
-    this._actionsSig.set([lastAction]);
-  }
-
   //endregion
+}
+
+/** The bridge increments IDs before posting. Fractional mock IDs are unordered. */
+function hasSequenceGap(
+  previous: NgrxActionRecord | undefined,
+  current: NgrxActionRecord,
+): boolean {
+  return (
+    previous !== undefined &&
+    Number.isSafeInteger(previous.id) &&
+    Number.isSafeInteger(current.id) &&
+    current.id !== previous.id + 1
+  );
 }

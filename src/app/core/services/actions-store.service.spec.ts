@@ -18,6 +18,9 @@ describe('ActionsStore', () => {
     timestamp: id,
   });
 
+  const select = (action: NgrxActionRecord) =>
+    store.select(store.rowFor(action).recordId);
+
   beforeEach(() => {
     vi.useFakeTimers();
     filters.set([]);
@@ -36,7 +39,7 @@ describe('ActionsStore', () => {
   it('keeps the selected record after it is evicted from the bounded history', () => {
     const selected = record(1);
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     for (let id = 2; id <= 250; id++) store.add(record(id));
 
     expect(store.actions()).toHaveLength(200);
@@ -48,7 +51,7 @@ describe('ActionsStore', () => {
   it('keeps the selected record when search hides it', () => {
     const selected = record(1, 'Selected action');
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     store.searchValue.set('Unrelated');
 
     expect(store.visibleActions()).toEqual([]);
@@ -58,7 +61,7 @@ describe('ActionsStore', () => {
   it('keeps the selected record when prefix filtering hides it', () => {
     const selected = record(1, '[Users] Load');
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     filters.set([{ id: 'users', pattern: '[Users]', enabled: true }]);
 
     expect(store.visibleActions()).toEqual([]);
@@ -68,7 +71,7 @@ describe('ActionsStore', () => {
   it('ignores selection of an unknown ID instead of losing the current selection', () => {
     const selected = record(1);
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     store.select(999);
 
     expect(store.selectedAction()).toBe(selected);
@@ -79,8 +82,8 @@ describe('ActionsStore', () => {
     const second = record(2);
     store.add(first);
     store.add(second);
-    store.select(first.id);
-    store.select(second.id);
+    select(first);
+    select(second);
 
     expect(store.selectedAction()).toBe(second);
     expect(store.selectedPreviousAction()).toBe(first);
@@ -92,7 +95,7 @@ describe('ActionsStore', () => {
     store.add(previous);
     store.add(selected);
     filters.set([{ id: 'hidden', pattern: 'Hidden', enabled: true }]);
-    store.select(selected.id);
+    select(selected);
     for (let id = 3; id <= 250; id++) store.add(record(id));
 
     expect(store.selectedPreviousAction()).toBe(previous);
@@ -104,10 +107,10 @@ describe('ActionsStore', () => {
     const selected = record(2);
     store.add(previous);
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     for (let id = 3; id <= 201; id++) store.add(record(id));
     expect(store.actions()[0]).toBe(selected);
-    store.select(selected.id);
+    select(selected);
 
     expect(store.selectedPreviousAction()).toBe(previous);
   });
@@ -115,7 +118,7 @@ describe('ActionsStore', () => {
   it('shows the retained row only while the selected action is outside the visible list', () => {
     const selected = record(1, 'Selected');
     store.add(selected);
-    store.select(selected.id);
+    select(selected);
     expect(store.retainedSelectedAction()).toBeUndefined();
     for (let id = 2; id <= 101; id++) store.add(record(id));
 
@@ -161,28 +164,22 @@ describe('ActionsStore', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('expires highlights without shortening the lifetime of later events', () => {
-    store.add(record(1));
-    vi.advanceTimersByTime(1000);
-    store.add(record(2));
-    vi.advanceTimersByTime(1300);
+  it.each([1, 2])(
+    'expires highlights independently when the second source ID is %i',
+    (id) => {
+      const second = record(id);
+      store.add(record(1));
+      vi.advanceTimersByTime(1000);
+      store.add(second);
+      expect(store.newIds().size).toBe(2);
+      vi.advanceTimersByTime(1300);
 
-    expect([...store.newIds()]).toEqual([2]);
-    vi.advanceTimersByTime(1000);
-    expect(store.newIds().size).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('refreshes a repeated ID instead of expiring its newer highlight', () => {
-    store.add(record(1));
-    vi.advanceTimersByTime(1000);
-    store.add(record(1));
-    vi.advanceTimersByTime(1300);
-
-    expect(store.newIds().has(1)).toBe(true);
-    vi.advanceTimersByTime(1000);
-    expect(store.newIds().size).toBe(0);
-  });
+      expect([...store.newIds()]).toEqual([store.rowFor(second).recordId]);
+      vi.advanceTimersByTime(1000);
+      expect(store.newIds().size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
 
   it('coalesces nearby expirations without keeping a polling timer alive', () => {
     const schedule = vi.spyOn(globalThis, 'setTimeout');
@@ -238,6 +235,54 @@ describe('ActionsStore', () => {
     store.add(record(2));
     store.select(2);
     expect(store.selectedPreviousAction()).toBeUndefined();
+  });
+
+  it('does not compare across skipped bridge IDs and resumes on the next action', () => {
+    store.add(record(0));
+    const resumed = record(2, 'Unrelated');
+    store.add(resumed);
+    store.add(record(3));
+
+    expect(store.captureExportSnapshot().entries).toMatchObject([
+      { hasGapBefore: false },
+      { hasGapBefore: true, previousRecord: undefined },
+      { hasGapBefore: false, previousRecord: resumed },
+    ]);
+  });
+
+  it('keeps replays distinct and breaks the comparison when IDs restart', () => {
+    const first = record(0);
+    store.add(first);
+    store.add(record(1));
+    store.add(first);
+    const replay = store.actions()[2];
+    expect(store.rowFor(replay).recordId).not.toBe(
+      store.rowFor(first).recordId,
+    );
+    select(replay);
+    expect(store.selectedAction()).toBe(replay);
+    expect(store.selectedPreviousAction()).toBeUndefined();
+    expect(store.captureExportSnapshot().entries[0].hasGapBefore).toBe(false);
+  });
+
+  it('checks the sequence against the baseline retained by Clear', () => {
+    store.add(record(42));
+    store.clear();
+    store.add(record(44));
+    expect(store.captureExportSnapshot().entries[0]).toMatchObject({
+      hasGapBefore: true,
+      previousRecord: undefined,
+    });
+  });
+
+  it('allows fractional mock IDs without inferring capture gaps', () => {
+    const first = record(0.7);
+    store.add(first);
+    store.add(record(0.2));
+    expect(store.captureExportSnapshot().entries[1]).toMatchObject({
+      hasGapBefore: false,
+      previousRecord: first,
+    });
   });
 
   it('exports all retained events independently of filters and duplicate IDs', () => {
